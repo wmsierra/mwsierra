@@ -3,7 +3,10 @@ import imaplib
 import email
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.mime.base import MIMEBase
+from email.mime.application import MIMEApplication
 from email.header import decode_header
+from pathlib import Path
 import os
 from dotenv import load_dotenv
 
@@ -18,21 +21,30 @@ EMAIL_PASS = os.getenv("EMAIL_PASS")
 EMAIL_FROM = os.getenv("EMAIL_FROM")
 
 
-def send_email(to, subject, body, html=False):
-    msg = MIMEMultipart("alternative")
+def send_email(to, subject, body, html=False, attachments=None):
+    msg = MIMEMultipart("mixed")
     msg["From"] = EMAIL_FROM
     msg["To"] = to if isinstance(to, str) else ", ".join(to)
     msg["Subject"] = subject
 
-    part = MIMEText(body, "html" if html else "plain", "utf-8")
-    msg.attach(part)
+    alt = MIMEMultipart("alternative")
+    alt.attach(MIMEText(body, "html" if html else "plain", "utf-8"))
+    msg.attach(alt)
+
+    for path in (attachments or []):
+        p = Path(path)
+        with open(p, "rb") as f:
+            part = MIMEApplication(f.read(), Name=p.name)
+        part["Content-Disposition"] = f'attachment; filename="{p.name}"'
+        msg.attach(part)
 
     with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT) as server:
         server.login(EMAIL_USER, EMAIL_PASS)
         recipients = [to] if isinstance(to, str) else to
         server.sendmail(EMAIL_FROM, recipients, msg.as_string())
 
-    print(f"Correo enviado a: {msg['To']}")
+    files = [Path(a).name for a in (attachments or [])]
+    print(f"Correo enviado a: {msg['To']}" + (f" | Adjuntos: {', '.join(files)}" if files else ""))
 
 
 def _decode_header_value(value):
